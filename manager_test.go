@@ -471,7 +471,7 @@ func TestRetrySkips(t *testing.T) {
 	}
 
 	// Create a new connection to the database to check values directly
-	db, err := sql.Open("sqlite3", filepath.Join(env.dataDir, "db.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(env.dataDir, "db.sqlite"))
 	if err != nil {
 		t.Fatalf("Failed to open database: %v", err)
 	}
@@ -549,29 +549,38 @@ func TestHandleErrors(t *testing.T) {
 	}
 }
 
+// The read-only manager — the stats command's — opens the database
+// beetman made without taking the lock and without writing: it makes no
+// data directory or database of its own, and several open at once.
 func TestNewReadOnly(t *testing.T) {
 	env := setupTestEnv(t)
+	opts := beetman.Options{DataDir: env.dataDir, AlbumsDir: env.albumsDir}
 
-	// Create read-only manager
-	manager, err := beetman.NewReadOnly(beetman.Options{
-		DataDir:   env.dataDir,
-		AlbumsDir: env.albumsDir,
-	})
+	if _, err := beetman.NewReadOnly(opts); err == nil {
+		t.Fatal("a read-only manager opened a database beetman never made")
+	}
+	if _, err := os.Stat(filepath.Join(env.dataDir, "db.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("a read-only manager made the database: %v", err)
+	}
+
+	locked, err := beetman.New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := locked.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(env.dataDir, "lock")); err != nil {
+		t.Fatal(err)
+	}
+
+	manager, err := beetman.NewReadOnly(opts)
 	if err != nil {
 		t.Fatalf("Failed to create read-only manager: %v", err)
 	}
 	defer manager.Close()
-
-	// Verify data directory was created
-	info, err := os.Stat(env.dataDir)
-	if err != nil {
-		t.Fatalf("Data directory was not created: %v", err)
-	}
-	if !info.IsDir() {
-		t.Error("Data path is not a directory")
-	}
-	if info.Mode().Perm() != 0700 {
-		t.Errorf("Data directory permissions = %v, want %v", info.Mode().Perm(), 0700)
+	if _, err := manager.Stats(); err != nil {
+		t.Errorf("stats from the read-only manager: %v", err)
 	}
 
 	// Verify lock file does NOT exist
@@ -579,16 +588,8 @@ func TestNewReadOnly(t *testing.T) {
 		t.Error("Lock file was created in read-only mode")
 	}
 
-	// Verify database file exists
-	if _, err := os.Stat(filepath.Join(env.dataDir, "db.sqlite")); os.IsNotExist(err) {
-		t.Error("Database file was not created")
-	}
-
 	// Test concurrent access with read-only manager
-	manager2, err := beetman.NewReadOnly(beetman.Options{
-		DataDir:   env.dataDir,
-		AlbumsDir: env.albumsDir,
-	})
+	manager2, err := beetman.NewReadOnly(opts)
 	if err != nil {
 		t.Fatalf("Failed to create second read-only manager: %v", err)
 	}

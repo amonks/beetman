@@ -100,15 +100,12 @@ func New(opts Options) (*BeetImportManager, error) {
 	}, nil
 }
 
-// NewReadOnly creates a new BeetImportManager instance in read-only mode
-// This constructor does not acquire a lock and should only be used for read-only operations
+// NewReadOnly creates a new BeetImportManager instance in read-only mode:
+// it takes no lock and opens the database for reading alone
+// (database.OpenReadOnly), so it writes nothing, a migration included.
 func NewReadOnly(opts Options) (*BeetImportManager, error) {
-	if err := ensureDirectoryExists(opts.DataDir); err != nil {
-		return nil, fmt.Errorf("initialization failed: %w", err)
-	}
-
 	// Open database
-	db, err := database.New(opts.DataDir)
+	db, err := database.OpenReadOnly(opts.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}

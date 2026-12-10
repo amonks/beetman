@@ -4,13 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
 	"monks.co/pkg/migrate"
+	// The fleet's one SQLite implementation (pkg/database), so a
+	// program reading this database (monks.co/beetman/status) links no
+	// second one beside its own.
+	_ "modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
@@ -23,14 +27,21 @@ type SQLiteDB struct {
 
 const timeFormat = "2006-01-02 15:04:05.999999999Z07:00"
 
+// path is the database's file in the data directory.
+func path(dataDir string) string { return filepath.Join(dataDir, "db.sqlite") }
+
+// busyTimeout is how long a statement waits on another connection's
+// lock: a reader on the host (OpenReadOnly) holds its shared lock for a
+// query, and an import's write waits it out rather than failing.
+const busyTimeout = "_pragma=busy_timeout(5000)"
+
 // New creates a new SQLite database connection and ensures the schema is created
 func New(dataDir string) (*SQLiteDB, error) {
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create database directory: %w", err)
 	}
 
-	dbPath := filepath.Join(dataDir, "db.sqlite")
-	db, err := sql.Open("sqlite3", dbPath)
+	db, err := sql.Open("sqlite", "file:"+path(dataDir)+"?"+busyTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -50,8 +61,42 @@ func New(dataDir string) (*SQLiteDB, error) {
 	return &SQLiteDB{db: db}, nil
 }
 
+// OpenReadOnly opens an existing database for reading alone: no
+// directory made, no migration run, and SQLite refusing every write at
+// the connection (mode=ro) and the statement (query_only). The database
+// keeps SQLite's rollback journal, so a reader needs nothing written —
+// no shared-memory index, as a WAL database's readers do — and takes
+// only a shared lock for each query, which an import's write waits out
+// (busyTimeout). Without the lock file beetman's writers hold, it never
+// waits on an import or holds one up.
+func OpenReadOnly(dataDir string) (*SQLiteDB, error) {
+	db, err := sql.Open("sqlite", "file:"+path(dataDir)+"?mode=ro&_pragma=query_only(1)&"+busyTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+	return &SQLiteDB{db: db}, nil
+}
+
 func (s *SQLiteDB) Close() error {
 	return s.db.Close()
+}
+
+// AlbumStatus is the status of the album directory dir, and whether
+// beetman has a record of it at all.
+func (s *SQLiteDB) AlbumStatus(ctx context.Context, dir string) (string, bool, error) {
+	var status string
+	err := s.db.QueryRowContext(ctx, "SELECT status FROM albums WHERE directory_name = ?", dir).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("failed to read album status: %w", err)
+	}
+	return status, true, nil
 }
 
 func (s *SQLiteDB) AddNewAlbum(dirName string, mtime time.Time) error {
