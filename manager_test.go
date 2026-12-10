@@ -1,10 +1,10 @@
 package beetman_test
 
 import (
-	"monks.co/beetman"
 	"context"
 	"database/sql"
 	"fmt"
+	"monks.co/beetman"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,30 +20,21 @@ type testEnv struct {
 	tmpDir    string
 	dataDir   string
 	albumsDir string
-	cleanupFn func()
 }
 
 // setupTestEnv creates a test environment with necessary directories
 func setupTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 
-	// Create temp directory
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
+	tmpDir := t.TempDir()
 
-	// Create data directory
 	dataDir := filepath.Join(tmpDir, "data")
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
-		os.RemoveAll(tmpDir)
 		t.Fatalf("Failed to create data directory: %v", err)
 	}
 
-	// Create flac directory
 	albumsDir := filepath.Join(tmpDir, "files/flac")
 	if err := os.MkdirAll(albumsDir, 0755); err != nil {
-		os.RemoveAll(tmpDir)
 		t.Fatalf("Failed to create flac directory: %v", err)
 	}
 
@@ -51,20 +42,36 @@ func setupTestEnv(t *testing.T) *testEnv {
 		tmpDir:    tmpDir,
 		dataDir:   dataDir,
 		albumsDir: albumsDir,
-		cleanupFn: func() {
-			os.RemoveAll(tmpDir)
-		},
 	}
 }
 
-// cleanup removes the test environment
-func (e *testEnv) cleanup() {
-	e.cleanupFn()
+func assertAlbumSet(t *testing.T, got, want []string) {
+	t.Helper()
+	gotMap := make(map[string]bool, len(got))
+	for _, album := range got {
+		gotMap[album] = true
+	}
+	wantMap := make(map[string]bool, len(want))
+	for _, album := range want {
+		wantMap[album] = true
+	}
+	if len(got) != len(want) {
+		t.Errorf("Got %d albums, want %d", len(got), len(want))
+	}
+	for _, album := range want {
+		if !gotMap[album] {
+			t.Errorf("Missing album %s", album)
+		}
+	}
+	for _, album := range got {
+		if !wantMap[album] {
+			t.Errorf("Unexpected album %s", album)
+		}
+	}
 }
 
 func TestNew(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create manager
 	manager, err := beetman.New(beetman.Options{
@@ -106,7 +113,6 @@ func TestNew(t *testing.T) {
 
 func TestNewConcurrent(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	opts := beetman.Options{
 		DataDir:   env.dataDir,
@@ -130,7 +136,6 @@ func TestNewConcurrent(t *testing.T) {
 
 func TestClose(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	opts := beetman.Options{
 		DataDir:   env.dataDir,
@@ -158,7 +163,6 @@ func TestClose(t *testing.T) {
 
 func TestSetup(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Set mtimes
 	oldTime := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -221,31 +225,7 @@ func TestSetup(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to get albums: %v", err)
 			}
-
-			// Create maps for comparison
-			gotMap := make(map[string]bool)
-			for _, album := range got {
-				gotMap[album] = true
-			}
-			wantMap := make(map[string]bool)
-			for _, album := range tt.want {
-				wantMap[album] = true
-			}
-
-			// Compare results
-			if len(got) != len(tt.want) {
-				t.Errorf("Got %d albums, want %d", len(got), len(tt.want))
-			}
-			for _, album := range tt.want {
-				if !gotMap[album] {
-					t.Errorf("Missing album %s", album)
-				}
-			}
-			for _, album := range got {
-				if !wantMap[album] {
-					t.Errorf("Unexpected album %s", album)
-				}
-			}
+			assertAlbumSet(t, got, tt.want)
 		})
 	}
 
@@ -262,7 +242,6 @@ func TestSetup(t *testing.T) {
 
 func TestImport(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	fixtures.CreateTestAlbums(t, env.albumsDir, time.Now(),
 		"normal_album",
@@ -294,26 +273,14 @@ func TestImport(t *testing.T) {
 		want      []string
 	}{
 		{
-			name: "imported albums",
-			getAlbums: func() ([]string, error) {
-				pending, err := manager.DB.GetPendingAlbums()
-				if err != nil {
-					return nil, err
-				}
-				return pending, nil
-			},
-			want: []string{},
+			name:      "imported albums",
+			getAlbums: manager.DB.GetPendingAlbums,
+			want:      []string{},
 		},
 		{
-			name: "skipped albums",
-			getAlbums: func() ([]string, error) {
-				skipped, err := manager.DB.GetSkippedAlbums()
-				if err != nil {
-					return nil, err
-				}
-				return skipped, nil
-			},
-			want: []string{"skip_this_album"},
+			name:      "skipped albums",
+			getAlbums: manager.DB.GetSkippedAlbums,
+			want:      []string{"skip_this_album"},
 		},
 	}
 
@@ -323,38 +290,13 @@ func TestImport(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to get albums: %v", err)
 			}
-
-			// Create maps for comparison
-			gotMap := make(map[string]bool)
-			for _, album := range got {
-				gotMap[album] = true
-			}
-			wantMap := make(map[string]bool)
-			for _, album := range tt.want {
-				wantMap[album] = true
-			}
-
-			// Compare results
-			if len(got) != len(tt.want) {
-				t.Errorf("Got %d albums, want %d", len(got), len(tt.want))
-			}
-			for _, album := range tt.want {
-				if !gotMap[album] {
-					t.Errorf("Missing album %s", album)
-				}
-			}
-			for _, album := range got {
-				if !wantMap[album] {
-					t.Errorf("Unexpected album %s", album)
-				}
-			}
+			assertAlbumSet(t, got, tt.want)
 		})
 	}
 }
 
 func TestHandleSkips(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums (names must not contain "skip": mockbeet skips those)
 	testAlbums := []string{
@@ -390,7 +332,6 @@ func TestHandleSkips(t *testing.T) {
 
 func TestHandleSkipsRetainsBeetsSkips(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// mockbeet imports "keeper_album" but writes a skip line for "skip_album"
 	testAlbums := []string{
@@ -429,7 +370,6 @@ func TestHandleSkipsRetainsBeetsSkips(t *testing.T) {
 
 func TestHandleSkipsProcessesOneBatch(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create more skipped albums than fit in a single batch
 	// (names must not contain "skip": mockbeet skips those)
@@ -471,7 +411,6 @@ func TestHandleSkipsProcessesOneBatch(t *testing.T) {
 
 func TestRetrySkips(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums that DON'T have "skip" in their name
 	// to avoid the mock beet implementation marking them as skipped
@@ -480,6 +419,7 @@ func TestRetrySkips(t *testing.T) {
 
 	// Create a manager
 	manager := CreateManager(t, env.dataDir, env.albumsDir)
+	defer manager.Close()
 
 	// Add albums to the database and mark them as skipped
 	for _, album := range testAlbums {
@@ -571,7 +511,6 @@ func TestRetrySkips(t *testing.T) {
 
 func TestHandleErrors(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums
 	testAlbums := []string{
@@ -612,7 +551,6 @@ func TestHandleErrors(t *testing.T) {
 
 func TestNewReadOnly(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create read-only manager
 	manager, err := beetman.NewReadOnly(beetman.Options{
@@ -659,7 +597,6 @@ func TestNewReadOnly(t *testing.T) {
 
 func TestStats(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// First create a regular manager to set up the data
 	manager, err := beetman.New(beetman.Options{
@@ -712,7 +649,6 @@ func TestStats(t *testing.T) {
 
 func TestHandleSkip(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums with patterns for our search
 	testAlbums := []string{
@@ -795,22 +731,7 @@ func TestHandleSkip(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to get imported albums: %v", err)
 			}
-
-			// Check that all expected matches were imported
-			importedMap := make(map[string]bool)
-			for _, album := range imported {
-				importedMap[album] = true
-			}
-
-			if len(imported) != len(tt.wantMatch) {
-				t.Errorf("HandleSkip() imported %d albums, want %d", len(imported), len(tt.wantMatch))
-			}
-
-			for _, album := range tt.wantMatch {
-				if !importedMap[album] {
-					t.Errorf("HandleSkip() did not import %q", album)
-				}
-			}
+			assertAlbumSet(t, imported, tt.wantMatch)
 
 			// Verify non-matching albums are still skipped
 			stillSkipped, err := manager.DB.GetSkippedAlbums()

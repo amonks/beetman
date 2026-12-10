@@ -5,34 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"monks.co/beetman/internal/fixtures"
 )
 
-func setupTestDir(t *testing.T) (string, func()) {
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	cleanup := func() {
-		os.RemoveAll(tmpDir)
-	}
-
-	return tmpDir, cleanup
-}
-
-func createAlbumDir(t *testing.T, baseDir, name string, mtime time.Time) {
-	path := filepath.Join(baseDir, name)
-	if err := os.MkdirAll(path, 0755); err != nil {
-		t.Fatalf("Failed to create album directory %s: %v", name, err)
-	}
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
-		t.Fatalf("Failed to set mtime for %s: %v", name, err)
-	}
-}
-
 func TestNew(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	tests := []struct {
 		name      string
@@ -76,8 +54,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestGetNewAlbums(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	manager, err := New(tmpDir)
 	if err != nil {
@@ -88,8 +65,8 @@ func TestGetNewAlbums(t *testing.T) {
 	oldTime := now.Add(-24 * time.Hour)
 
 	// Create test albums
-	createAlbumDir(t, tmpDir, "old_album", oldTime)
-	createAlbumDir(t, tmpDir, "new_album", now)
+	fixtures.CreateTestAlbums(t, tmpDir, oldTime, "old_album")
+	fixtures.CreateTestAlbums(t, tmpDir, now, "new_album")
 
 	// Create a file (should be ignored)
 	if err := os.WriteFile(filepath.Join(tmpDir, "test.txt"), []byte("test"), 0644); err != nil {
@@ -137,8 +114,7 @@ func TestGetNewAlbums(t *testing.T) {
 }
 
 func TestGetAlbumMtime(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	manager, err := New(tmpDir)
 	if err != nil {
@@ -146,7 +122,7 @@ func TestGetAlbumMtime(t *testing.T) {
 	}
 
 	now := time.Now().Truncate(time.Second)
-	createAlbumDir(t, tmpDir, "test_album", now)
+	fixtures.CreateTestAlbums(t, tmpDir, now, "test_album")
 
 	// Create a file (not a directory)
 	if err := os.WriteFile(filepath.Join(tmpDir, "not_a_dir"), []byte("test"), 0644); err != nil {
@@ -200,8 +176,7 @@ func TestGetAlbumMtime(t *testing.T) {
 }
 
 func TestValidateAlbumPath(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	manager, err := New(tmpDir)
 	if err != nil {
@@ -209,7 +184,7 @@ func TestValidateAlbumPath(t *testing.T) {
 	}
 
 	// Create test directories and files
-	createAlbumDir(t, tmpDir, "valid_album", time.Now())
+	fixtures.CreateTestAlbums(t, tmpDir, time.Now(), "valid_album")
 	if err := os.WriteFile(filepath.Join(tmpDir, "not_a_dir"), []byte("test"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}

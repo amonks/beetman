@@ -11,22 +11,8 @@ import (
 	"monks.co/beetman/internal/fixtures"
 )
 
-func setupTestDir(t *testing.T) (string, func()) {
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	cleanup := func() {
-		os.RemoveAll(tmpDir)
-	}
-
-	return tmpDir, cleanup
-}
-
 func TestSetup(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	setup(t, tmpDir)
 
@@ -46,15 +32,14 @@ func TestSetup(t *testing.T) {
 }
 
 func TestMock(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	setup(t, tmpDir)
 
 	// Save original PATH
 	origPath := os.Getenv("PATH")
 
-	cleanup = Mock(t, tmpDir)
+	cleanup := Mock(t, tmpDir)
 	defer cleanup()
 
 	// Verify mock directory is in PATH
@@ -73,8 +58,7 @@ func TestMock(t *testing.T) {
 }
 
 func TestMockBeetBehavior(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	// Create test albums directory
 	albumsDir := filepath.Join(tmpDir, "albums")
@@ -138,7 +122,7 @@ func TestMockBeetBehavior(t *testing.T) {
 			name: "nonexistent album",
 			args: []string{"import", "--quiet", "-l", "test.log", filepath.Join(albumsDir, "nonexistent")},
 			wantLog: []string{
-				"skip " + filepath.Join(albumsDir, "nonexistent") ,
+				"skip " + filepath.Join(albumsDir, "nonexistent"),
 			},
 			wantExit: 0,
 		},

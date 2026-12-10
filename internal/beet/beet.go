@@ -46,6 +46,18 @@ func New(tempDir string, albumsDir string) (*Manager, error) {
 // ImportBatch imports a batch of albums in quiet mode.
 // Returns a map from album path to skip reason for any skipped albums.
 func (m *Manager) ImportBatch(ctx context.Context, albums []string) (map[string]string, error) {
+	return m.importBatch(ctx, albums, false)
+}
+
+// ImportBatchInteractively imports a batch of albums with interaction; `beet`
+// will prompt the user for details about each album in the batch.
+// Returns a map from album path to skip reason for any albums the user
+// skipped during the session, so they retain their skipped status.
+func (m *Manager) ImportBatchInteractively(ctx context.Context, albums []string) (map[string]string, error) {
+	return m.importBatch(ctx, albums, true)
+}
+
+func (m *Manager) importBatch(ctx context.Context, albums []string, interactive bool) (map[string]string, error) {
 	if len(albums) > 0 && filepath.IsAbs(albums[0]) {
 		return nil, fmt.Errorf("albums must be relative paths")
 	}
@@ -66,13 +78,21 @@ func (m *Manager) ImportBatch(ctx context.Context, albums []string) (map[string]
 	for i, album := range albums {
 		absAlbums[i] = filepath.Join(m.albumsDir, album)
 	}
-	args := []string{"-v", "import", "--quiet", "-l", logFile}
+	var args []string
+	if interactive {
+		args = []string{"import", "-l", logFile}
+	} else {
+		args = []string{"-v", "import", "--quiet", "-l", logFile}
+	}
 	args = append(args, absAlbums...)
 	cmd := exec.CommandContext(ctx, "beet", args...)
 
-	// Capture stderr
+	// Capture stderr while still showing output
 	var stderr bytes.Buffer
 	var stdout bytes.Buffer
+	if interactive {
+		cmd.Stdin = os.Stdin
+	}
 	cmd.Stdout = io.MultiWriter(os.Stdout, &stdout)
 	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
 
@@ -102,76 +122,6 @@ func (m *Manager) ImportBatch(ctx context.Context, albums []string) (map[string]
 	}
 
 	// Parse log file to find skipped albums
-	skipped, err := m.parser.ParseSkippedAlbums(logFile)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse log file: %w", err)
-	}
-
-	return skipped, nil
-}
-
-// ImportBatchInteractively imports a batch of albums with interaction; `beet`
-// will prompt the user for details about each album in the batch.
-// Returns a map from album path to skip reason for any albums the user
-// skipped during the session, so they retain their skipped status.
-func (m *Manager) ImportBatchInteractively(ctx context.Context, albums []string) (map[string]string, error) {
-	if len(albums) > 0 && filepath.IsAbs(albums[0]) {
-		return nil, fmt.Errorf("albums must be relative paths")
-	}
-
-	if len(albums) == 0 {
-		return nil, nil
-	}
-
-	// Create temporary log file
-	logFile := filepath.Join(m.tempDir, "beet-import.log")
-	if err := m.cleanupLogFile(logFile); err != nil {
-		return nil, err
-	}
-	defer m.cleanupLogFile(logFile)
-
-	// Run beet import with interaction
-	absAlbums := make([]string, len(albums))
-	for i, album := range albums {
-		absAlbums[i] = filepath.Join(m.albumsDir, album)
-	}
-	args := []string{"import", "-l", logFile}
-	args = append(args, absAlbums...)
-	cmd := exec.CommandContext(ctx, "beet", args...)
-
-	// Capture stderr while still showing output to user
-	var stderr bytes.Buffer
-	var stdout bytes.Buffer
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = io.MultiWriter(os.Stdout, &stdout)
-	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
-
-	var runErr error
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("import operation timed out")
-		}
-		runErr = err
-	}
-
-	// Check for error lines in output regardless of run error
-	output := stderr.String() + "\n" + stdout.String()
-	hasErrorLine := containsErrorLine(output)
-
-	if hasErrorLine {
-		// Return ImportError if error lines found
-		return nil, &ImportError{
-			err:    fmt.Errorf("error detected in output: %v", runErr),
-			failed: albums,
-		}
-	}
-
-	if runErr != nil {
-		// Return regular error if Run failed but no error lines
-		return nil, fmt.Errorf("beet import failed: %w", runErr)
-	}
-
-	// Parse log file to find albums the user skipped
 	skipped, err := m.parser.ParseSkippedAlbums(logFile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse log file: %w", err)

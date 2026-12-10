@@ -45,39 +45,24 @@ type testEnv struct {
 func setupTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 
-	// Create temporary home directory
-	homeDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp home dir: %v", err)
-	}
-
-	// Create test directories
+	homeDir := t.TempDir()
 	dataDir := filepath.Join(homeDir, "data")
 	albumsDir := filepath.Join(homeDir, "files/flac")
 
-	// Create data and flac directories
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
-		os.RemoveAll(homeDir)
 		t.Fatalf("Failed to create data dir: %v", err)
 	}
 	if err := os.MkdirAll(albumsDir, 0755); err != nil {
-		os.RemoveAll(homeDir)
 		t.Fatalf("Failed to create flac dir: %v", err)
 	}
 
-	// Set HOME for this test
-	os.Setenv("HOME", homeDir)
+	t.Setenv("HOME", homeDir)
 
 	return &testEnv{
 		homeDir:   homeDir,
 		dataDir:   dataDir,
 		albumsDir: albumsDir,
 	}
-}
-
-// cleanup removes the test environment
-func (e *testEnv) cleanup() {
-	os.RemoveAll(e.homeDir)
 }
 
 func runBinary(home string, args ...string) (string, error) {
@@ -93,69 +78,42 @@ func runBinary(home string, args ...string) (string, error) {
 	return strings.TrimSpace(stdout.String()), err
 }
 
-func TestNoCommand(t *testing.T) {
-	env := setupTestEnv(t)
-	defer env.cleanup()
-
-	// Test with no arguments
-	output, err := runBinary(env.homeDir)
+func assertExitError(t *testing.T, home, wantSubstr string, args ...string) {
+	t.Helper()
+	output, err := runBinary(home, args...)
 	if err == nil {
 		t.Error("Process ran with err == nil, want non-nil")
 	} else if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
-		t.Errorf("Process exited with code %d, want 1", exitErr.ExitCode())
+		t.Errorf("Process exited with %v, want exit code 1", err)
 	}
+	if !strings.Contains(output, wantSubstr) {
+		t.Errorf("Expected error message containing %q, got: %q", wantSubstr, output)
+	}
+}
 
-	// Verify error message
-	if !strings.Contains(output, "Error: no command provided") {
-		t.Errorf("Expected error message about no command, got: %q", output)
-	}
+func TestNoCommand(t *testing.T) {
+	env := setupTestEnv(t)
+	assertExitError(t, env.homeDir, "Error: no command provided")
 }
 
 func TestUnknownCommand(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
-
-	// Test with unknown command
-	output, err := runBinary(env.homeDir,
+	assertExitError(t, env.homeDir, "Error: unknown command: unknown",
 		"--data-dir", env.dataDir,
 		"--flac-dir", env.albumsDir,
 		"unknown")
-	if err == nil {
-		t.Error("Process ran with err == nil, want non-nil")
-	} else if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
-		t.Errorf("Process exited with code %d, want 1", exitErr.ExitCode())
-	}
-
-	// Verify error message
-	if !strings.Contains(output, "Error: unknown command: unknown") {
-		t.Errorf("Expected error message about unknown command, got: %q", output)
-	}
 }
 
 func TestSetupMissingFlags(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
-
-	// Test setup command without required flags
-	output, err := runBinary(env.homeDir,
+	assertExitError(t, env.homeDir, "Error: missing required flags",
 		"--data-dir", env.dataDir,
 		"--flac-dir", env.albumsDir,
 		"setup")
-	if err == nil {
-		t.Error("Process ran with err == nil, want non-nil")
-	} else if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
-		t.Errorf("Process exited with code %d, want 1", exitErr.ExitCode())
-	}
-
-	// Verify error message
-	if !strings.Contains(output, "Error: missing required flags") {
-		t.Errorf("Expected error message about missing flags, got: %q", output)
-	}
 }
 
 func TestSetupWithFlags(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums with different mtimes
 	oldTime := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -163,28 +121,8 @@ func TestSetupWithFlags(t *testing.T) {
 	cutoffTime := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
 
 	// Create test albums
-	testAlbums := []string{
-		"old_album",
-		"old_skipped_album",
-		"new_album",
-	}
-	for _, album := range testAlbums[:2] { // First two albums are old
-		albumPath := filepath.Join(env.albumsDir, album)
-		if err := os.MkdirAll(albumPath, 0755); err != nil {
-			t.Fatalf("Failed to create album directory: %v", err)
-		}
-		if err := os.Chtimes(albumPath, oldTime, oldTime); err != nil {
-			t.Fatalf("Failed to set album mtime: %v", err)
-		}
-	}
-	// Create new album
-	albumPath := filepath.Join(env.albumsDir, testAlbums[2])
-	if err := os.MkdirAll(albumPath, 0755); err != nil {
-		t.Fatalf("Failed to create album directory: %v", err)
-	}
-	if err := os.Chtimes(albumPath, newTime, newTime); err != nil {
-		t.Fatalf("Failed to set album mtime: %v", err)
-	}
+	fixtures.CreateTestAlbums(t, env.albumsDir, oldTime, "old_album", "old_skipped_album")
+	fixtures.CreateTestAlbums(t, env.albumsDir, newTime, "new_album")
 
 	// Create previous log file with one skipped album
 	logFile := filepath.Join(env.dataDir, "previous.log")
@@ -229,20 +167,13 @@ func TestSetupWithFlags(t *testing.T) {
 
 func TestImportCommand(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums
-	testAlbums := []string{
+	fixtures.CreateTestAlbums(t, env.albumsDir, time.Now(),
 		"normal_album",
 		"skip_this_album",
 		"another_normal_album",
-	}
-	for _, album := range testAlbums {
-		albumPath := filepath.Join(env.albumsDir, album)
-		if err := os.MkdirAll(albumPath, 0755); err != nil {
-			t.Fatalf("Failed to create album directory: %v", err)
-		}
-	}
+	)
 
 	// Run import command with mock beet
 	cleanup := mockbeet.Mock(t, env.dataDir)
@@ -258,19 +189,13 @@ func TestImportCommand(t *testing.T) {
 
 func TestHandleSkipsCommand(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums
 	testAlbums := []string{
 		"skipped_album1",
 		"skipped_album2",
 	}
-	for _, album := range testAlbums {
-		albumPath := filepath.Join(env.albumsDir, album)
-		if err := os.MkdirAll(albumPath, 0755); err != nil {
-			t.Fatalf("Failed to create album directory: %v", err)
-		}
-	}
+	fixtures.CreateTestAlbums(t, env.albumsDir, time.Now(), testAlbums...)
 
 	// First run setup to mark albums as skipped
 	logFile := filepath.Join(env.dataDir, "previous.log")
@@ -296,7 +221,6 @@ func TestHandleSkipsCommand(t *testing.T) {
 
 func TestRetrySkipsCommand(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums that DON'T have "skip" in their name
 	// to avoid the mock beet implementation marking them as skipped
@@ -355,19 +279,13 @@ func TestRetrySkipsCommand(t *testing.T) {
 
 func TestHandleErrorsCommand(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create test albums
 	testAlbums := []string{
 		"failed_album1",
 		"failed_album2",
 	}
-	for _, album := range testAlbums {
-		albumPath := filepath.Join(env.albumsDir, album)
-		if err := os.MkdirAll(albumPath, 0755); err != nil {
-			t.Fatalf("Failed to create album directory: %v", err)
-		}
-	}
+	fixtures.CreateTestAlbums(t, env.albumsDir, time.Now(), testAlbums...)
 
 	// First run setup to mark albums as failed
 	logFile := filepath.Join(env.dataDir, "previous.log")
@@ -406,7 +324,6 @@ func CreateManager(t *testing.T, dataDir, albumsDir string) *beetman.BeetImportM
 
 func TestStatsCommand(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Add albums with different statuses
 	testTime := time.Now().UTC().Truncate(time.Second)
@@ -446,7 +363,6 @@ func TestStatsCommand(t *testing.T) {
 
 func TestStatsConcurrent(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// First run setup to add some data
 	testTime := time.Now().UTC().Truncate(time.Second)
@@ -495,7 +411,6 @@ func TestStatsConcurrent(t *testing.T) {
 
 func TestHandleSkipCommand(t *testing.T) {
 	env := setupTestEnv(t)
-	defer env.cleanup()
 
 	// Create manager with some skipped albums for testing
 	manager, err := beetman.New(beetman.Options{

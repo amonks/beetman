@@ -11,11 +11,9 @@ import (
 	"monks.co/beetman/internal/mockbeet"
 )
 
-func setupTestDir(t *testing.T) (string, string, func()) {
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
+func setupTestDir(t *testing.T) (string, string) {
+	t.Helper()
+	tmpDir := t.TempDir()
 
 	// Create test albums directory
 	albumsDir := filepath.Join(tmpDir, "files/flac")
@@ -23,16 +21,11 @@ func setupTestDir(t *testing.T) (string, string, func()) {
 		t.Fatalf("Failed to create albums directory: %v", err)
 	}
 
-	cleanup := func() {
-		os.RemoveAll(tmpDir)
-	}
-
-	return tmpDir, albumsDir, cleanup
+	return tmpDir, albumsDir
 }
 
 func TestNew(t *testing.T) {
-	tmpDir, albumsDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir, albumsDir := setupTestDir(t)
 
 	// Create a separate non-existent directory path
 	nonExistentDir := filepath.Join(tmpDir, "nonexistent")
@@ -83,8 +76,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestCleanupLogFile(t *testing.T) {
-	tmpDir, albumsDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir, albumsDir := setupTestDir(t)
 
 	manager, err := New(tmpDir, albumsDir)
 	if err != nil {
@@ -147,8 +139,7 @@ func TestCleanupLogFile(t *testing.T) {
 }
 
 func TestImportBatch(t *testing.T) {
-	tmpDir, albumsDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir, albumsDir := setupTestDir(t)
 
 	fixtures.CreateTestAlbums(t, albumsDir, time.Now(),
 		"normal_album",
@@ -247,8 +238,7 @@ func TestImportBatch(t *testing.T) {
 }
 
 func TestImportBatchInteractively(t *testing.T) {
-	tmpDir, albumsDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir, albumsDir := setupTestDir(t)
 
 	fixtures.CreateTestAlbums(t, albumsDir, time.Now(),
 		"skipped_album1",
@@ -316,8 +306,7 @@ func TestImportBatchInteractively(t *testing.T) {
 }
 
 func TestRemove(t *testing.T) {
-	tmpDir, albumsDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir, albumsDir := setupTestDir(t)
 
 	manager, err := New(tmpDir, albumsDir)
 	if err != nil {

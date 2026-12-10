@@ -10,11 +10,7 @@ import (
 
 func TestDatabase(t *testing.T) {
 	// Create a temporary directory for testing
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	// Create a new database
 	db, err := New(tmpDir)
@@ -85,11 +81,7 @@ func TestDatabase(t *testing.T) {
 }
 
 func TestDatabaseConcurrentAccess(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	// Create initial database
 	db1, err := New(tmpDir)
@@ -138,11 +130,7 @@ func TestDatabaseConcurrentAccess(t *testing.T) {
 }
 
 func TestFailureCount(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	db, err := New(tmpDir)
 	if err != nil {
@@ -182,11 +170,7 @@ func TestFailureCount(t *testing.T) {
 }
 
 func TestGetAlbumStats(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	db, err := New(tmpDir)
 	if err != nil {
@@ -223,11 +207,7 @@ func TestGetAlbumStats(t *testing.T) {
 
 func TestUpdateStatusTimestamp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
 		db, err := New(tmpDir)
 		if err != nil {
@@ -284,11 +264,7 @@ func TestUpdateStatusTimestamp(t *testing.T) {
 }
 
 func TestGetSkippedAlbumsQueueOrder(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "beet-import-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	db, err := New(tmpDir)
 	if err != nil {

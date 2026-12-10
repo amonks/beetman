@@ -7,22 +7,8 @@ import (
 	"time"
 )
 
-func setupTestDir(t *testing.T) (string, func()) {
-	tmpDir, err := os.MkdirTemp("", "fixtures-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	cleanup := func() {
-		os.RemoveAll(tmpDir)
-	}
-
-	return tmpDir, cleanup
-}
-
 func TestCreateTestAlbums(t *testing.T) {
-	tmpDir, cleanup := setupTestDir(t)
-	defer cleanup()
+	tmpDir := t.TempDir()
 
 	testAlbums := []string{
 		"album1",

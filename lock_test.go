@@ -46,11 +46,7 @@ func TestLockManager(t *testing.T) {
 }
 
 func TestLockManagerConcurrent(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "beet-lock-manager-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	// Create channels for synchronization
 	acquired := make(chan bool)

@@ -82,40 +82,26 @@ func (s *SQLiteDB) GetLatestMtime() (time.Time, error) {
 }
 
 func (s *SQLiteDB) GetPendingAlbums() ([]string, error) {
-	return s.getAlbumsByStatus("pending")
+	return s.getAlbumsByStatus("pending", "DESC NULLS LAST")
 }
 
 func (s *SQLiteDB) GetSkippedAlbums() ([]string, error) {
 	// Oldest-first queue: re-skipping an album refreshes its timestamp,
 	// rotating it to the back so handle-skips drains the queue fairly
 	// instead of re-presenting the same albums every batch.
-	rows, err := s.db.Query("SELECT directory_name FROM albums WHERE status = ? ORDER BY import_time ASC NULLS FIRST", "skipped")
-	if err != nil {
-		return nil, fmt.Errorf("failed to query albums: %w", err)
-	}
-	defer rows.Close()
-
-	var albums []string
-	for rows.Next() {
-		var album string
-		if err := rows.Scan(&album); err != nil {
-			return nil, fmt.Errorf("failed to scan album: %w", err)
-		}
-		albums = append(albums, album)
-	}
-	return albums, rows.Err()
+	return s.getAlbumsByStatus("skipped", "ASC NULLS FIRST")
 }
 
 func (s *SQLiteDB) GetImportedAlbums() ([]string, error) {
-	return s.getAlbumsByStatus("imported")
+	return s.getAlbumsByStatus("imported", "DESC NULLS LAST")
 }
 
 func (s *SQLiteDB) GetFailedAlbums() ([]string, error) {
-	return s.getAlbumsByStatus("failed")
+	return s.getAlbumsByStatus("failed", "DESC NULLS LAST")
 }
 
-func (s *SQLiteDB) getAlbumsByStatus(status string) ([]string, error) {
-	rows, err := s.db.Query("SELECT directory_name FROM albums WHERE status = ? ORDER BY import_time DESC NULLS LAST", status)
+func (s *SQLiteDB) getAlbumsByStatus(status, order string) ([]string, error) {
+	rows, err := s.db.Query("SELECT directory_name FROM albums WHERE status = ? ORDER BY import_time "+order, status)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query albums: %w", err)
 	}
@@ -148,19 +134,13 @@ func (s *SQLiteDB) MarkAsFailed(albums ...string) error {
 	return s.updateAlbumStatus(albums, "failed")
 }
 
-func (s *SQLiteDB) updateAlbumStatus(albums []string, status string) error {
+func (s *SQLiteDB) execInTx(query string, fn func(stmt *sql.Stmt, now string) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback()
 
-	query := `
-		UPDATE albums 
-		SET status = ?,
-		    import_time = ?
-		WHERE directory_name = ?
-	`
 	stmt, err := tx.Prepare(query)
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -168,16 +148,31 @@ func (s *SQLiteDB) updateAlbumStatus(albums []string, status string) error {
 	defer stmt.Close()
 
 	now := time.Now().UTC().Format(timeFormat)
-	for _, album := range albums {
-		if _, err := stmt.Exec(status, now, album); err != nil {
-			return fmt.Errorf("failed to update album status: %w", err)
-		}
+	if err := fn(stmt, now); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 	return nil
+}
+
+func (s *SQLiteDB) updateAlbumStatus(albums []string, status string) error {
+	const query = `
+		UPDATE albums 
+		SET status = ?,
+		    import_time = ?
+		WHERE directory_name = ?
+	`
+	return s.execInTx(query, func(stmt *sql.Stmt, now string) error {
+		for _, album := range albums {
+			if _, err := stmt.Exec(status, now, album); err != nil {
+				return fmt.Errorf("failed to update album status: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // IncrementFailureCount increments the failure count for a given album
@@ -236,32 +231,17 @@ func (s *SQLiteDB) UpdateStatusTimestamp(albums ...string) error {
 		return nil
 	}
 
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer tx.Rollback()
-
-	query := `
+	const query = `
 		UPDATE albums 
 		SET import_time = ?
 		WHERE directory_name = ?
 	`
-	stmt, err := tx.Prepare(query)
-	if err != nil {
-		return fmt.Errorf("failed to prepare statement: %w", err)
-	}
-	defer stmt.Close()
-
-	now := time.Now().UTC().Format(timeFormat)
-	for _, album := range albums {
-		if _, err := stmt.Exec(now, album); err != nil {
-			return fmt.Errorf("failed to update album timestamp: %w", err)
+	return s.execInTx(query, func(stmt *sql.Stmt, now string) error {
+		for _, album := range albums {
+			if _, err := stmt.Exec(now, album); err != nil {
+				return fmt.Errorf("failed to update album timestamp: %w", err)
+			}
 		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-	return nil
+		return nil
+	})
 }

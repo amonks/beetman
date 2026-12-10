@@ -271,7 +271,7 @@ func (m *BeetImportManager) RetrySkips(ctx context.Context) error {
 	fmt.Printf("RetrySkips: found %d skipped albums\n", len(skipped))
 
 	// Process albums in batches with non-interactive import
-	return m.processAlbumBatches(ctx, skipped, m.importBatchNonInteractive, "RetrySkips")
+	return m.processAlbumBatches(ctx, skipped, m.Beet.ImportBatch, "RetrySkips")
 }
 
 // HandleSkips interactively imports one batch of previously skipped albums,
@@ -288,7 +288,7 @@ func (m *BeetImportManager) HandleSkips(ctx context.Context) error {
 		fmt.Printf("HandleSkips: %d skipped albums; processing one batch of %d\n", len(skipped), batchSize)
 		skipped = skipped[:batchSize]
 	}
-	return m.processAlbumBatches(ctx, skipped, m.importBatchInteractive, "HandleSkips")
+	return m.processAlbumBatches(ctx, skipped, m.Beet.ImportBatchInteractively, "HandleSkips")
 }
 
 // HandleErrors retries failed albums one by one
@@ -394,7 +394,7 @@ func (m *BeetImportManager) HandleSkip(ctx context.Context, queryTerms []string)
 	fmt.Printf("HandleSkip: found %d matching skipped albums\n", len(matches))
 
 	// Process matching albums with interactive import
-	return m.processAlbumBatches(ctx, matches, m.importBatchInteractive, "HandleSkip")
+	return m.processAlbumBatches(ctx, matches, m.Beet.ImportBatchInteractively, "HandleSkip")
 }
 
 // matchesQuery checks if a directory name matches all of the query terms
@@ -433,15 +433,7 @@ func (m *BeetImportManager) processAlbumBatches(
 
 		fmt.Printf("%s: processing batch of %d albums\n", operation, len(batch))
 
-		skipped, err := importFn(ctx, batch)
-		if err != nil {
-			if err := m.handleImportError(err, batch, operation); err != nil {
-				return err
-			}
-			continue // Continue with next batch after handling error
-		}
-
-		if err := m.updateAlbumStatuses(batch, skipped, operation); err != nil {
+		if err := m.runBatch(ctx, batch, importFn, operation); err != nil {
 			return err
 		}
 	}
@@ -472,29 +464,24 @@ func (m *BeetImportManager) processPendingAlbums(ctx context.Context, operation 
 
 		fmt.Printf("%s: importing batch\n", operation)
 
-		skipped, err := m.importBatchNonInteractive(ctx, batch)
-		if err != nil {
-			if err := m.handleImportError(err, batch, operation); err != nil {
-				return err
-			}
-			continue // Continue with next batch after handling error
-		}
-
-		if err := m.updateAlbumStatuses(batch, skipped, operation); err != nil {
+		if err := m.runBatch(ctx, batch, m.Beet.ImportBatch, operation); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// importBatchNonInteractive imports a batch of albums without user interaction
-func (m *BeetImportManager) importBatchNonInteractive(ctx context.Context, batch []string) (map[string]string, error) {
-	return m.Beet.ImportBatch(ctx, batch)
-}
-
-// importBatchInteractive imports a batch of albums with user interaction
-func (m *BeetImportManager) importBatchInteractive(ctx context.Context, batch []string) (map[string]string, error) {
-	return m.Beet.ImportBatchInteractively(ctx, batch)
+func (m *BeetImportManager) runBatch(
+	ctx context.Context,
+	batch []string,
+	importFn ImportFunction,
+	operation string,
+) error {
+	skipped, err := importFn(ctx, batch)
+	if err != nil {
+		return m.handleImportError(err, batch, operation)
+	}
+	return m.updateAlbumStatuses(batch, skipped, operation)
 }
 
 // handleImportError handles errors from the import process
