@@ -48,5 +48,5 @@ modernc.org/strutil v1.2.1 h1:UneZBkQA+DX2Rp35KcM69cSsNES9ly8mQWD71HKlOA0=
 modernc.org/strutil v1.2.1/go.mod h1:EHkiggD70koQxjVdSBM3JKM7k6L0FbGE5eymy9i3B9A=
 modernc.org/token v1.1.0 h1:Xl7Ap9dKaEs5kLoOQeQmPWevfnk/DM5qcLcYlA8ys6Y=
 modernc.org/token v1.1.0/go.mod h1:UGzOrNV1mAFSEB63lOFHIpNRUVMvYTc6yu1SMY/XTDM=
-monks.co/pkg/migrate v0.0.7 h1:gF3NSKMHTbYOTrFChD8z1PN4TubOUov7BFV0TSnr54g=
-monks.co/pkg/migrate v0.0.7/go.mod h1:vJ2bqznLjvdP5NNE9E/pp0jkFDjA+NgcmJyZggTug0M=
+monks.co/pkg/migrate v0.0.25 h1:5pO76SDoNFXWS9S/rCJGda3rANUn2NW66JlNcojXmHk=
+monks.co/pkg/migrate v0.0.25/go.mod h1:k7Aly9+V5Sm3/DSPi6Jba08CPg+an+aY1zvAAX1XiHQ=
